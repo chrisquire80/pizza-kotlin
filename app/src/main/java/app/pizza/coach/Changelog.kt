@@ -3,6 +3,10 @@ package app.pizza.coach
 data class ChangelogRelease(val version: String, val date: String, val items: List<String>)
 
 val PIZZA_CHANGELOG = listOf(
+    ChangelogRelease("v1.7.8", "Oggi", listOf(
+        "Interfaccia ridisegnata sullo stesso linguaggio della versione precedente: sfondo caldo, card con bordo, dosi in evidenza, stepper, tab e timer.",
+        "Aggiornamento app resta la prima scheda di Altro, sotto il titolo App."
+    )),
     ChangelogRelease("v1.7.7", "Oggi", listOf(
         "App nativa Kotlin al posto del wrapper WebView: stesse sezioni (Impasto, Timeline, Spesa, Diario, Altro), stesso motore di calcolo e stessi allarmi.",
         "All'aggiornamento vengono letti diario, preset, lista spesa e impostazioni salvati dalla versione precedente. Backup JSON della PWA importabile da Altro.",
@@ -43,4 +47,4 @@ val PIZZA_CHANGELOG = listOf(
     ))
 )
 
-const val APP_VER = "v1.7.7"
+const val APP_VER = "v1.7.8"
