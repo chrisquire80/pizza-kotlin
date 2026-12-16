@@ -332,4 +332,289 @@ object PizzaMath {
         if (ambientC >= 27) w["ambientC"] = "Ambiente caldo (≥27 °C): riduci i tempi a TA o usa acqua di frigo/ghiaccio."
         return w
     }
+
+    data class ToppingItem(val name: String, val qty: Double, val unit: String)
+    data class ToppingPreset(val id: String, val name: String, val emoji: String, val items: List<ToppingItem>)
+    data class ShopLine(val name: String, val unit: String, val qty: Int)
+    data class ShoppingList(val totalPizzas: Int, val items: List<ShopLine>)
+    data class MixerStep(val phase: String, val speed: String, val timerSec: Int, val detail: String)
+    data class DiaryHit(val title: String, val flourLabel: String, val note: String, val dateLabel: String, val hydration: String)
+    data class ShareCardData(
+        val title: String, val dateLabel: String, val fileName: String,
+        val balls: Int, val ballWeight: Int, val hydration: Double, val totalHours: Double,
+        val taHours: Double, val tcHours: Double, val flour: Int, val water: Int, val salt: Double,
+        val freshYeastG: Double, val bakeTempC: Int, val flourLabel: String,
+        val rating: Int, val stars: String, val note: String, val version: String
+    )
+    data class RecipeLink(
+        val found: Boolean,
+        val style: String = "napoletana",
+        val flour1Id: String = "custom",
+        val yeastMode: String = "lbf",
+        val recipe: DoughInput = DoughInput(),
+        val tegliaW: Int = 40,
+        val tegliaD: Int = 30,
+        val tegliaDensity: Double = 0.65
+    )
+
+    private fun jsNum(v: Double): String =
+        java.math.BigDecimal.valueOf(v).stripTrailingZeros().toPlainString()
+
+    private fun g(v: Double): String = jsNum(v)
+
+    val TOPPING_PRESETS = listOf(
+        ToppingPreset("margherita", "Margherita", "🍅", listOf(
+            ToppingItem("Pomodoro San Marzano", 80.0, "g"),
+            ToppingItem("Fior di latte", 90.0, "g"),
+            ToppingItem("Basilico fresco", 4.0, "foglie"),
+            ToppingItem("Olio EVO", 10.0, "g")
+        )),
+        ToppingPreset("diavola", "Diavola", "🌶️", listOf(
+            ToppingItem("Pomodoro San Marzano", 80.0, "g"),
+            ToppingItem("Fior di latte", 85.0, "g"),
+            ToppingItem("Salame piccante", 45.0, "g"),
+            ToppingItem("Olio EVO", 8.0, "g")
+        )),
+        ToppingPreset("bufalina", "Bufalina", "🧀", listOf(
+            ToppingItem("Pomodoro San Marzano", 80.0, "g"),
+            ToppingItem("Mozzarella di bufala", 100.0, "g"),
+            ToppingItem("Basilico fresco", 5.0, "foglie"),
+            ToppingItem("Olio EVO", 10.0, "g")
+        )),
+        ToppingPreset("marinara", "Marinara", "🧄", listOf(
+            ToppingItem("Pomodoro San Marzano", 95.0, "g"),
+            ToppingItem("Aglio", 1.0, "spicchi"),
+            ToppingItem("Origano secco", 2.0, "g"),
+            ToppingItem("Olio EVO", 12.0, "g")
+        )),
+        ToppingPreset("mortadella", "Mortadella & Pistacchio", "💚", listOf(
+            ToppingItem("Fior di latte", 90.0, "g"),
+            ToppingItem("Mortadella IGP", 65.0, "g"),
+            ToppingItem("Crema / granella pistacchio", 25.0, "g"),
+            ToppingItem("Burrata / stracciatella", 45.0, "g")
+        )),
+        ToppingPreset("salsiccia", "Salsiccia & Friarielli", "🥬", listOf(
+            ToppingItem("Provola affumicata", 90.0, "g"),
+            ToppingItem("Salsiccia fresca", 75.0, "g"),
+            ToppingItem("Friarielli", 70.0, "g"),
+            ToppingItem("Olio EVO", 8.0, "g")
+        ))
+    )
+
+    fun toppingLabel(id: String?): String = TOPPING_NUTRITION[id]?.first ?: TOPPING_NUTRITION.getValue("margherita").first
+
+    fun toppingIds(): List<String> = listOf("base", "margherita", "diavola", "bufalina", "marinara", "mortadella", "salsiccia")
+
+    fun calculateShoppingList(counts: Map<String, Int>, custom: List<ToppingPreset> = emptyList()): ShoppingList {
+        val all = TOPPING_PRESETS + custom
+        val totals = linkedMapOf<String, DoubleArray>()
+        val names = linkedMapOf<String, Pair<String, String>>()
+        var totalPizzas = 0
+        for (pr in all) {
+            val n = max(0, jsRound((counts[pr.id] ?: 0).toDouble()))
+            if (n == 0) continue
+            totalPizzas += n
+            for (it in pr.items) {
+                val key = it.name + "|" + it.unit
+                val acc = totals.getOrPut(key) { doubleArrayOf(0.0) }
+                names.putIfAbsent(key, it.name to it.unit)
+                acc[0] += it.qty * n
+            }
+        }
+        val items = totals.map { (key, acc) ->
+            val (name, unit) = names.getValue(key)
+            ShopLine(name, unit, jsRound(acc[0]))
+        }
+        return ShoppingList(totalPizzas, items)
+    }
+
+    fun buildMixerSteps(dough: Dough, waterTemp: WaterTemp, isMixer: Boolean, yeastMode: String): List<MixerStep> {
+        val ym = when (yeastMode) {
+            "dry" -> "lsi"
+            "fresh" -> "lbf"
+            else -> yeastMode.ifBlank { "lbf" }
+        }
+        val yG = when (ym) {
+            "lsa" -> dough.lsaYeastG
+            "lsi" -> dough.lsiYeastG
+            else -> dough.freshYeastG
+        }
+        val yLbl = ym.uppercase()
+        val highHydro = dough.hydration >= 70
+        val firstWater = jsRound(dough.water * (if (highHydro) 0.72 else 0.82))
+        val remWater = max(0, dough.water - firstWater)
+        val steps = mutableListOf<MixerStep>()
+        if (!isMixer) {
+            steps += MixerStep("1 · Idratazione", "A mano · 3 min", 180,
+                "Sciogli ${g(yG)}g di $yLbl in ${dough.water}g d'acqua (${g(waterTemp.waterC)} °C), aggiungi la farina (${dough.flour}g) e mescola fino a massa grezza.")
+            steps += MixerStep("2 · Riposo autolisi", "Riposo · 15 min", 900,
+                "Copri la ciotola e lascia riposare 15 min: il glutine si forma da solo e l'impasto si lavora con metà fatica.")
+            val oilBit = if (dough.oil > 0) " e infine ${g(dough.oil)}g di olio" else ""
+            steps += MixerStep("3 · Sale e incordatura", "Sul banco · 8 min", 480,
+                "Aggiungi ${g(dough.salt)}g di sale$oilBit, impasta fino a panetto liscio (chiusura ~${g(waterTemp.targetC)} °C).")
+            return steps
+        }
+        if (ym == "lsa") {
+            steps += MixerStep("0 · Attivazione LSA", "Riposo · 10 min", 600,
+                "Sciogli ${g(yG)}g di lievito secco attivo (LSA) in ~40g d'acqua tiepida (prelevati dal totale) per 10 min finché fa schiuma.")
+        }
+        val iceBit = if (waterTemp.iceG > 0) ", incl. ${waterTemp.iceG}g ghiaccio" else ""
+        steps += MixerStep("1 · Idratazione iniziale", "Vel. 1 · 3 min", 180,
+            "Metti in ciotola ${dough.flour}g di farina, ${firstWater}g di acqua (${g(waterTemp.waterC)} °C$iceBit) e ${g(yG)}g di $yLbl. Avvia con gancio (o foglia) a Vel. 1 finché non resta farina sul fondo.")
+        steps += MixerStep(
+            "2 · Incordatura" + if (highHydro) " + acqua a filo" else "",
+            if (highHydro) "Vel. 2 · 6–8 min" else "Vel. 2 · 5 min",
+            if (highHydro) 420 else 300,
+            if (highHydro)
+                "Passa al gancio a Vel. 2. Quando l'impasto si aggrappa al gancio, versa i restanti ${remWater}g di acqua fredda poco alla volta, aspettando che ogni dose venga assorbita."
+            else
+                "Porta il gancio a Vel. 2 per 5 min finché la massa si incorda bene e inizia a staccarsi dalle pareti della ciotola."
+        )
+        val saltWater = if (!highHydro && remWater > 0) " con gli ultimi ${remWater}g di acqua" else ""
+        steps += MixerStep("3 · Sale e chiusura", "Vel. 2→3 · 3–4 min", 210,
+            "Aggiungi ${g(dough.salt)}g di sale$saltWater a Vel. 2 (2 min), poi Vel. 3 (1–2 min) fino a massa liscia ed elastica. Chiudi intorno a ${g(waterTemp.targetC)} °C (mai oltre 26 °C).")
+        if (dough.oil > 0) {
+            steps += MixerStep("4 · Olio EVO a filo", "Vel. 2 · 2 min", 120,
+                "Versa i ${g(dough.oil)}g di olio EVO a filo a Vel. 2 finché è completamente assorbito e l'impasto torna lucido e compatto.")
+        }
+        return steps
+    }
+
+    fun encodeRecipeParams(
+        style: String,
+        recipe: DoughInput,
+        flour1Id: String,
+        yeastMode: String,
+        tegliaW: Double = 40.0,
+        tegliaD: Double = 30.0,
+        tegliaDensity: Double = 0.65
+    ): String {
+        val pt = when (recipe.prefType) {
+            PrefType.BIGA -> "biga"
+            PrefType.POOLISH -> "poolish"
+            else -> "direct"
+        }
+        val pp = if (recipe.prefType == PrefType.DIRECT) 0.0 else recipe.prefPct
+        val st = if (style == "teglia") "teglia" else "napoletana"
+        val ym = yeastMode.ifBlank { "lbf" }
+        val params = mutableListOf(
+            "r=1",
+            "st=$st",
+            "b=${recipe.balls}",
+            "bw=${recipe.ballWeight}",
+            "h=${jsNum(recipe.hydration)}",
+            "sa=${jsNum(recipe.saltPct)}",
+            "o=${jsNum(recipe.oilPct)}",
+            "ta=${jsNum(recipe.taHours)}",
+            "tc=${jsNum(recipe.tcHours)}",
+            "ac=${jsNum(recipe.ambientC)}",
+            "pt=$pt",
+            "pp=${jsNum(pp)}",
+            "fl=${enc(flour1Id.ifBlank { "custom" })}",
+            "fp=${recipe.flour1Pct}",
+            "fw=${recipe.flour1W}",
+            "ym=$ym"
+        )
+        if (style == "teglia") {
+            params += "tw=${jsNum(tegliaW)}"
+            params += "td=${jsNum(tegliaD)}"
+            params += "tn=${jsNum(tegliaDensity)}"
+        }
+        return "?" + params.joinToString("&")
+    }
+
+    private fun enc(s: String): String =
+        java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+
+    fun decodeRecipeParams(searchStr: String?): RecipeLink {
+        val q = (searchStr ?: "").trim().removePrefix("?")
+        if (q.isEmpty()) return RecipeLink(false)
+        val map = mutableMapOf<String, String>()
+        for (part in q.split("&")) {
+            val i = part.indexOf('=')
+            if (i <= 0) continue
+            val k = java.net.URLDecoder.decode(part.substring(0, i), "UTF-8")
+            val v = java.net.URLDecoder.decode(part.substring(i + 1), "UTF-8")
+            map[k] = v
+        }
+        if (map["r"] != "1") return RecipeLink(false)
+        fun num(k: String, fallback: Double): Double {
+            val v = map[k]?.toDoubleOrNull()
+            return if (v == null || !v.isFinite()) fallback else v
+        }
+        val style = if (map["st"] == "teglia") "teglia" else "napoletana"
+        val flourId = map["fl"] ?: "custom"
+        val flObj = FLOUR_CATALOG.find { it.id == flourId }
+        val pref = when (map["pt"]) {
+            "biga" -> PrefType.BIGA
+            "poolish" -> PrefType.POOLISH
+            else -> PrefType.DIRECT
+        }
+        var recipe = DoughInput(
+            balls = jsRound(clamp(num("b", 4.0), 1.0, 30.0)),
+            ballWeight = jsRound(clamp(num("bw", 265.0), 160.0, 1500.0)),
+            hydration = clamp(num("h", 65.0), 50.0, 95.0),
+            saltPct = round1(clamp(num("sa", 2.8), 1.5, 4.0)),
+            oilPct = round1(clamp(num("o", 0.0), 0.0, 8.0)),
+            taHours = clamp(num("ta", 6.0), 1.0, 48.0),
+            tcHours = clamp(num("tc", 18.0), 0.0, 96.0),
+            ambientC = round1(clamp(num("ac", 21.0), 14.0, 34.0)),
+            prefType = pref,
+            prefPct = clamp(num("pp", 0.0), 0.0, 100.0),
+            flour1Name = flObj?.name ?: "Tipo 00",
+            flour1W = jsRound(clamp(num("fw", (flObj?.w ?: 280).toDouble()), 160.0, 420.0)),
+            flour1Pct = jsRound(clamp(num("fp", 100.0), 10.0, 100.0))
+        )
+        val tw = jsRound(clamp(num("tw", 40.0), 18.0, 60.0))
+        val td = jsRound(clamp(num("td", 30.0), 18.0, 60.0))
+        val tn = round2(clamp(num("tn", 0.65), 0.45, 0.9))
+        if (style == "teglia") {
+            recipe = recipe.copy(ballWeight = calculateTegliaWeight(tw.toDouble(), td.toDouble(), tn))
+        }
+        val ym = if (map["ym"] == "lsa" || map["ym"] == "lsi") map["ym"]!! else "lbf"
+        return RecipeLink(true, style, flourId, ym, recipe, tw, td, tn)
+    }
+
+    fun filterDiaryEntries(entries: List<DiaryHit>, query: String?): List<DiaryHit> {
+        val q = (query ?: "").trim().lowercase()
+        if (q.isEmpty()) return entries
+        return entries.filter { item ->
+            val hay = listOf(item.title, item.flourLabel, item.note, item.dateLabel, item.hydration + "%")
+                .joinToString(" ").lowercase()
+            hay.contains(q)
+        }
+    }
+
+    fun preparePizzaShareCardData(
+        title: String?, dateIso: String?, dateLabel: String?, balls: Int, ballWeight: Int,
+        hydration: Double, totalHours: Double, taHours: Double, tcHours: Double,
+        flour: Int, water: Int, salt: Double, freshYeastG: Double, bakeTempC: Int,
+        flourLabel: String?, rating: Int, note: String?, version: String?
+    ): ShareCardData {
+        val r = max(0, min(5, jsRound(rating.toDouble())))
+        val stars = "★".repeat(r) + "☆".repeat(5 - r)
+        val safeDate = (dateIso ?: "").replace(Regex("[^0-9-]"), "").ifBlank { "oggi" }
+        return ShareCardData(
+            title = (title ?: "Pizza Napoletana").take(34),
+            dateLabel = (dateLabel ?: safeDate).uppercase(),
+            fileName = "pizza-$safeDate.png",
+            balls = max(1, if (balls == 0) 4 else balls),
+            ballWeight = max(160, if (ballWeight == 0) 265 else ballWeight),
+            hydration = if (hydration == 0.0) 65.0 else hydration,
+            totalHours = if (totalHours == 0.0) 24.0 else totalHours,
+            taHours = if (taHours == 0.0) 6.0 else taHours,
+            tcHours = if (tcHours == 0.0) 18.0 else tcHours,
+            flour = if (flour == 0) 640 else flour,
+            water = if (water == 0) 416 else water,
+            salt = round1(if (salt == 0.0) 18.0 else salt),
+            freshYeastG = round2(if (freshYeastG == 0.0) 1.0 else freshYeastG),
+            bakeTempC = if (bakeTempC == 0) 450 else bakeTempC,
+            flourLabel = flourLabel ?: "Tipo 00",
+            rating = r,
+            stars = stars,
+            note = (note ?: "").take(120),
+            version = version ?: "v1.0.0"
+        )
+    }
+
 }

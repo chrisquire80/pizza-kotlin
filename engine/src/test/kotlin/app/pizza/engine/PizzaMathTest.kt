@@ -3,6 +3,7 @@ package app.pizza.engine
 import app.pizza.engine.PizzaMath.DoughInput
 import app.pizza.engine.PizzaMath.PrefType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -159,6 +160,90 @@ class PizzaMathTest {
         assertEquals("2026-12-19T00:30:00Z", java.time.Instant.ofEpochMilli(steps[0].atMs).toString())
         assertEquals("Riposo di idratazione", steps[1].title)
         assertEquals(bake, steps.last().atMs)
+    }
+
+    @Test fun listaSpesa() {
+        val res = PizzaMath.calculateShoppingList(mapOf("margherita" to 2, "diavola" to 1, "bufalina" to 0))
+        assertEquals(3, res.totalPizzas)
+        assertEquals("Pomodoro San Marzano", res.items[0].name)
+        assertEquals(240, res.items[0].qty)
+        assertEquals(265, res.items.first { it.name == "Fior di latte" }.qty)
+        assertEquals(8, res.items.first { it.name == "Basilico fresco" }.qty)
+        assertEquals(28, res.items.first { it.name == "Olio EVO" }.qty)
+        assertEquals(45, res.items.first { it.name == "Salame piccante" }.qty)
+    }
+
+    @Test fun passiPlanetariaStg() {
+        val d = PizzaMath.calculateDough(preset("stg24").input)
+        val wt = PizzaMath.calculateWaterTemp(24.0, d.ambientC, 21.0, true, waterG = d.water.toDouble())
+        val steps = PizzaMath.buildMixerSteps(d, wt, true, "lbf")
+        assertEquals(3, steps.size)
+        assertEquals(180, steps[0].timerSec)
+        assertEquals(300, steps[1].timerSec)
+        assertEquals(210, steps[2].timerSec)
+        assertEquals(
+            "Metti in ciotola 627g di farina, 324g di acqua (21 °C) e 2.52g di LBF. Avvia con gancio (o foglia) a Vel. 1 finché non resta farina sul fondo.",
+            steps[0].detail
+        )
+        assertTrue(steps[2].detail.contains("17.6g di sale con gli ultimi 71g di acqua"))
+    }
+
+    @Test fun passiAManoELsa() {
+        val d = PizzaMath.calculateDough(preset("stg24").input)
+        val wt = PizzaMath.calculateWaterTemp(24.0, d.ambientC, 21.0, false, waterG = d.water.toDouble())
+        val hand = PizzaMath.buildMixerSteps(d, wt, false, "lsa")
+        assertEquals(listOf(180, 900, 480), hand.map { it.timerSec })
+        assertTrue(hand[0].detail.contains("LSA"))
+        val mixer = PizzaMath.buildMixerSteps(d, wt, true, "lsa")
+        assertEquals("0 · Attivazione LSA", mixer[0].phase)
+        assertEquals(600, mixer[0].timerSec)
+    }
+
+    @Test fun linkRicetta() {
+        val p = preset("stg24")
+        val q = PizzaMath.encodeRecipeParams("napoletana", p.input, "caputo_pizzeria", "lbf")
+        assertEquals(
+            "?r=1&st=napoletana&b=4&bw=260&h=63&sa=2.8&o=0&ta=6&tc=18&ac=21&pt=direct&pp=0&fl=caputo_pizzeria&fp=100&fw=280&ym=lbf",
+            q
+        )
+        val back = PizzaMath.decodeRecipeParams(q)
+        assertTrue(back.found)
+        assertEquals(4, back.recipe.balls)
+        assertEquals(63.0, back.recipe.hydration, 0.0)
+        assertEquals("caputo_pizzeria", back.flour1Id)
+        val teglia = PizzaMath.decodeRecipeParams(
+            PizzaMath.encodeRecipeParams(
+                "teglia",
+                p.input.copy(balls = 1, hydration = 80.0, taHours = 8.0, tcHours = 0.0, ambientC = 22.0, flour1W = 240),
+                "caputo_cuoco", "lsi", 40.0, 30.0, 0.65
+            )
+        )
+        assertEquals("teglia", teglia.style)
+        assertEquals(780, teglia.recipe.ballWeight)
+        assertEquals("Caputo Cuoco (Rossa)", teglia.recipe.flour1Name)
+        assertEquals(240, teglia.recipe.flour1W)
+        assertEquals("lsi", teglia.yeastMode)
+        assertEquals(40, teglia.tegliaW)
+        assertFalse(PizzaMath.decodeRecipeParams("?x=1").found)
+    }
+
+    @Test fun diarioECard() {
+        val hits = PizzaMath.filterDiaryEntries(listOf(
+            PizzaMath.DiaryHit("Sabato", "Caputo", "alveoli", "1 gennaio", "70"),
+            PizzaMath.DiaryHit("Altra", "", "", "", "60")
+        ), "alve")
+        assertEquals(1, hits.size)
+        val card = PizzaMath.preparePizzaShareCardData(
+            "Test", null, null, 3, 0, 70.0, 0.0, 0.0, 0.0, 0, 0, 0.0, 0.0, 0, null, 4, "", null
+        )
+        assertEquals("Test", card.title)
+        assertEquals("OGGI", card.dateLabel)
+        assertEquals("pizza-oggi.png", card.fileName)
+        assertEquals(3, card.balls)
+        assertEquals(265, card.ballWeight)
+        assertEquals(70.0, card.hydration, 0.0)
+        assertEquals("★★★★☆", card.stars)
+        assertEquals("v1.0.0", card.version)
     }
 
     @Test fun clampComePwa() {
