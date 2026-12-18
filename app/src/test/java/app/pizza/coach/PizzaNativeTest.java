@@ -5,6 +5,19 @@ import static org.junit.Assert.*;
 
 public class PizzaNativeTest {
     @Test
+    public void releaseChannelAllowsOnlyNewerStableVersions() {
+        assertTrue(UpdateChecker.isNewerVersion("1.8.0", "1.7.9"));
+        assertTrue(UpdateChecker.isNewerVersion("1.10.0", "1.7.9"));
+        assertFalse(UpdateChecker.isNewerVersion("1.0.3", "1.7.9"));
+        assertFalse(UpdateChecker.isNewerVersion("1.7.9", "1.7.9"));
+        assertFalse(UpdateChecker.isNewerVersion("1.8.0-test", "1.7.9"));
+        assertFalse(UpdateChecker.isNewerVersion("999999999999.0.0", "1.7.9"));
+        assertTrue(UpdateChecker.isExpectedAsset("https://github.com/chrisquire80/pizza/releases/download/android-v1.8.0/pizza-1.8.0.apk", "1.8.0"));
+        assertFalse(UpdateChecker.isExpectedAsset("https://github.com/chrisquire80/pizza-kotlin/releases/download/android-v1.8.0/pizza-1.8.0.apk", "1.8.0"));
+        assertFalse(UpdateChecker.isExpectedAsset("https://github.com/chrisquire80/pizza/releases/download/android-v1.8.0/pizza-1.9.0.apk", "1.8.0"));
+    }
+
+    @Test
     public void exportNamesAllowsPngAndJson() {
         assertEquals("image/png", ExportNames.safeMime("image/png"));
         assertEquals("application/json", ExportNames.safeMime("application/json"));

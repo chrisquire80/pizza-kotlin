@@ -8,12 +8,12 @@ Sostituisce il wrapper WebView di Pizza (`app.pizza.coach`, Android 1.0.3) con l
 |---|---|
 | Nome | Pizza |
 | applicationId | `app.pizza.coach` |
-| versionCode | 5 |
-| versionName | 1.7.7 |
+| versionCode | 7 |
+| versionName | 1.7.9 |
 
 È un aggiornamento sul posto: stesso pacchetto della versione già installata, versionCode maggiore di 4. L'APK di rilascio va firmato con la stessa chiave (`PIZZA_KEYSTORE_BASE64`, `PIZZA_STORE_PASSWORD`, `PIZZA_KEY_ALIAS`, `PIZZA_KEY_PASSWORD`). Senza quei secret il workflow di release si ferma e non produce un APK di debug al loro posto.
 
-L'artefatto della CI sulle pull request è un APK **debug**. Non si installa sopra la Pizza già firmata in release: Android rifiuta il cambio di firma. Per aggiornare il telefono serve l'APK del workflow *Android Release*.
+L'artefatto della CI sulle pull request è un APK **debug**. Non si installa sopra la Pizza già firmata in release: Android rifiuta il cambio di firma. Per aggiornare il telefono serve l'APK firmato pubblicato nelle [release del repository Pizza originale](https://github.com/chrisquire80/pizza/releases). L'app Kotlin controlla lo stesso canale; nessun segreto va duplicato in questo repository.
 
 ## Cosa c'è
 
@@ -48,4 +48,4 @@ La release firmata usa la variabile d'ambiente `PIZZA_SIGNING_PROPS`, un file di
 ## CI
 
 - **Android CI** — su ogni pull request e su `master`: test del motore, test nativi, APK debug come artefatto `pizza-debug-apk`.
-- **Android Release** — `workflow_dispatch` oppure tag `android-v*`: APK firmato e GitHub Release con l'APK allegato. Senza i quattro secret di firma il job fallisce.
+- **Release ufficiale** — workflow del repository `chrisquire80/pizza` su un ramo di rilascio, che compila il commit Kotlin esplicitamente selezionato, esegue i test, firma con i quattro secret già configurati e confronta il certificato con l'APK originale 1.0.3. Pubblica solo se tutti i controlli riescono. Il vecchio workflow locale non va usato per la distribuzione.

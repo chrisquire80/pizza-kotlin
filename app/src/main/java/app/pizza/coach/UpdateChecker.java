@@ -17,9 +17,29 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
 final class UpdateChecker {
-    private static final String API = "https://api.github.com/repos/chrisquire80/pizza-kotlin/releases/latest";
-    private static final String APK_PREFIX = "https://github.com/chrisquire80/pizza-kotlin/";
+    private static final String API = "https://api.github.com/repos/chrisquire80/pizza/releases/latest";
+    private static final String APK_PREFIX = "https://github.com/chrisquire80/pizza/releases/download/";
     private UpdateChecker() {}
+
+    // A single release channel serves both the WebView and native app.
+    static boolean isNewerVersion(String candidate, String current) {
+        if (candidate == null || current == null ||
+                !candidate.matches("[0-9]+\\.[0-9]+\\.[0-9]+") ||
+                !current.matches("[0-9]+\\.[0-9]+\\.[0-9]+")) return false;
+        String[] a = candidate.split("\\."), b = current.split("\\.");
+        try {
+            for (int i = 0; i < 3; i++) {
+                int cmp = Integer.compare(Integer.parseInt(a[i]), Integer.parseInt(b[i]));
+                if (cmp != 0) return cmp > 0;
+            }
+        } catch (NumberFormatException ignored) {}
+        return false;
+    }
+
+    static boolean isExpectedAsset(String url, String version) {
+        return version != null && version.matches("[0-9]+\\.[0-9]+\\.[0-9]+") &&
+                (APK_PREFIX + "android-v" + version + "/pizza-" + version + ".apk").equals(url);
+    }
 
     static void checkAsync(final Context ctx) {
         new Thread(new Runnable() {
@@ -36,16 +56,17 @@ final class UpdateChecker {
                         while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
                     }
                     JSONObject o = new JSONObject(new String(bos.toByteArray(), StandardCharsets.UTF_8));
-                    String tag = o.optString("tag_name", "").replace("android-v", "");
+                    String releaseTag = o.optString("tag_name", "");
+                    String tag = releaseTag.startsWith("android-v") ? releaseTag.substring(9) : "";
                     String apkUrl = "";
                     JSONArray assets = o.optJSONArray("assets");
                     if (assets != null) {
                         for (int i = 0; i < assets.length(); i++) {
                             String u = assets.getJSONObject(i).optString("browser_download_url", "");
-                            if (u.endsWith(".apk")) { apkUrl = u; break; }
+                            if (isExpectedAsset(u, tag)) { apkUrl = u; break; }
                         }
                     }
-                    boolean hasUpdate = !tag.isEmpty() && !tag.equals(BuildConfig.VERSION_NAME) && !apkUrl.isEmpty();
+                    boolean hasUpdate = isNewerVersion(tag, BuildConfig.VERSION_NAME) && !apkUrl.isEmpty();
                     NativeEvents.notifyJs("pizzaUpdateResult", "{\"hasUpdate\":" + hasUpdate
                             + ",\"latest\":\"" + tag + "\",\"apkUrl\":\"" + apkUrl + "\"}");
                 } catch (Exception ignored) {} finally { if (c != null) c.disconnect(); }
@@ -55,6 +76,10 @@ final class UpdateChecker {
 
     static void downloadAndInstall(final Context ctx, final String url) {
         if (url == null || !url.startsWith(APK_PREFIX)) return;
+        String versioned = url.substring(APK_PREFIX.length());
+        if (!versioned.startsWith("android-v") || !versioned.contains("/")) return;
+        String version = versioned.substring(9, versioned.indexOf("/"));
+        if (!isExpectedAsset(url, version) || !isNewerVersion(version, BuildConfig.VERSION_NAME)) return;
         final Context app = ctx.getApplicationContext();
         new Thread(new Runnable() {
             @Override public void run() {

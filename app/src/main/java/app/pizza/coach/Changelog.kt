@@ -3,6 +3,10 @@ package app.pizza.coach
 data class ChangelogRelease(val version: String, val date: String, val items: List<String>)
 
 val PIZZA_CHANGELOG = listOf(
+    ChangelogRelease("v1.7.9", "18/12/2026", listOf(
+        "Aggiornamenti Android dal canale ufficiale Pizza, con la stessa firma della versione precedente.",
+        "Il controllo aggiornamenti propone solo versioni successive, non downgrade."
+    )),
     ChangelogRelease("v1.7.8", "Oggi", listOf(
         "Interfaccia ridisegnata sullo stesso linguaggio della versione precedente: sfondo caldo, card con bordo, dosi in evidenza, stepper, tab e timer.",
         "Aggiornamento app resta la prima scheda di Altro, sotto il titolo App."
@@ -47,4 +51,4 @@ val PIZZA_CHANGELOG = listOf(
     ))
 )
 
-const val APP_VER = "v1.7.8"
+const val APP_VER = "v1.7.9"
